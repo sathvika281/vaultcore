@@ -18,12 +18,18 @@ app.use((req, res, next) => {
   next();
 });
 
-// Minimal CORS middleware so the React frontend (port 5173) can call the API
+// CORS middleware for local development and deployed frontend origin(s)
 app.use((req, res, next) => {
+  const envOrigins = (process.env.FRONTEND_URL || '')
+    .split(',')
+    .map((url) => url.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+
   const allowedOrigins = [
     'http://localhost:5173',
     'http://127.0.0.1:5173',
     'http://[::1]:5173',
+    ...envOrigins,
   ];
   const origin = req.headers.origin;
 
