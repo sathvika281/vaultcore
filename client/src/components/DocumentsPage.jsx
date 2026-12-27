@@ -769,6 +769,7 @@ function DocumentsPage({
                       ? doc.owner?.name || doc.owner?.email || '—'
                       : String(doc.owner || '—').slice(0, 8);
                   const hasExpiry = Boolean(doc.expiryDate);
+                  const isExpired = doc.validityStatus === 'Expired';
 
                   return (
                     <tr key={doc._id}>
@@ -777,15 +778,24 @@ function DocumentsPage({
                           <FileTypeIcon mimeType={doc.mimeType} size={15} />
                           <div className="doc-cell-text">
                             <div className="doc-name-row">
-                              <button
-                                type="button"
-                                className="doc-name-btn"
-                                onClick={() => setDetailDoc(doc)}
-                                title={doc.originalName}
-                              >
-                                {doc.originalName}
-                              </button>
-                              {isDocOwner(doc) && (
+                              {isExpired ? (
+                                <span
+                                  style={{ fontWeight: 500, fontSize: '13.5px', color: 'var(--text-muted)' }}
+                                  title="This document has expired and can no longer be viewed"
+                                >
+                                  {doc.originalName}
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="doc-name-btn"
+                                  onClick={() => setDetailDoc(doc)}
+                                  title={doc.originalName}
+                                >
+                                  {doc.originalName}
+                                </button>
+                              )}
+                              {isDocOwner(doc) && !isExpired && (
                                 <button
                                   type="button"
                                   className="icon-btn"
@@ -833,15 +843,17 @@ function DocumentsPage({
                         )}
                       </td>
                       <td className="col-actions">
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          aria-label={`Actions for ${doc.originalName}`}
-                          aria-haspopup="menu"
-                          onClick={(e) => openActionMenu(e, doc)}
-                        >
-                          <MoreVerticalIcon size={16} />
-                        </button>
+                        {!isExpired && (
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            aria-label={`Actions for ${doc.originalName}`}
+                            aria-haspopup="menu"
+                            onClick={(e) => openActionMenu(e, doc)}
+                          >
+                            <MoreVerticalIcon size={16} />
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );

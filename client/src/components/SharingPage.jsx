@@ -220,6 +220,7 @@ function SharingPage({ token, accessTokens, onSetAccessToken, onClearAccessToken
             <tbody>
               {shares.map((share) => {
                 const doc = share.document;
+                const isDocExpired = doc?.validityStatus === 'Expired';
                 const person = activeTab === 'outgoing' ? share.recipient : share.owner;
 
                 return (
@@ -229,7 +230,7 @@ function SharingPage({ token, accessTokens, onSetAccessToken, onClearAccessToken
                         <FileTypeIcon mimeType={doc?.mimeType} size={15} />
                         <div className="doc-cell-text">
                           <div className="doc-name-row">
-                            {activeTab === 'shared-with-me' && doc ? (
+                            {activeTab === 'shared-with-me' && doc && !isDocExpired ? (
                               <button
                                 type="button"
                                 className="doc-name-btn"
@@ -238,7 +239,13 @@ function SharingPage({ token, accessTokens, onSetAccessToken, onClearAccessToken
                                 {doc.originalName}
                               </button>
                             ) : (
-                              <span style={{ fontWeight: 500, fontSize: '13.5px' }}>
+                              <span
+                                style={{
+                                  fontWeight: 500,
+                                  fontSize: '13.5px',
+                                  color: isDocExpired ? 'var(--text-muted)' : 'var(--text)',
+                                }}
+                              >
                                 {doc?.originalName || 'Deleted document'}
                               </span>
                             )}
@@ -259,7 +266,7 @@ function SharingPage({ token, accessTokens, onSetAccessToken, onClearAccessToken
                       <span className="badge badge-neutral">{PERMISSION_LABELS.view}</span>
                     </td>
                     <td>
-                      {share.isExpired ? (
+                      {share.isExpired || isDocExpired ? (
                         <span className="badge badge-danger">Expired</span>
                       ) : share.status === 'accepted' ? (
                         <span className="badge badge-success">Accepted</span>
@@ -290,7 +297,7 @@ function SharingPage({ token, accessTokens, onSetAccessToken, onClearAccessToken
                             Reject
                           </button>
                         </div>
-                      ) : (
+                      ) : isDocExpired ? null : (
                         <button
                           type="button"
                           className="icon-btn"

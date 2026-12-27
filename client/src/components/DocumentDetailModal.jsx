@@ -57,9 +57,11 @@ function DocumentDetailModal({
   const [downloading, setDownloading] = useState(false);
 
   const effectivePermissions = sharedPermissions || doc?.sharedPermissions || null;
-  const canView = true;
+  const isExpired = doc?.validityStatus === 'Expired';
+  const canView = !isExpired;
   const canDownload =
-    typeof canDownloadProp === 'boolean' ? canDownloadProp && !effectivePermissions : !effectivePermissions;
+    !isExpired &&
+    (typeof canDownloadProp === 'boolean' ? canDownloadProp && !effectivePermissions : !effectivePermissions);
   const isViewableType = VIEWABLE_MIME_TYPES.includes(doc?.mimeType);
 
   const revokePreviewUrl = () => {
@@ -315,9 +317,13 @@ function DocumentDetailModal({
               <div className="empty-icon">
                 <DownloadIcon size={18} />
               </div>
-              <h3 style={{ fontSize: '14px', fontWeight: 600 }}>Download-only share</h3>
+              <h3 style={{ fontSize: '14px', fontWeight: 600 }}>
+                {isExpired ? 'Document expired' : 'Download-only share'}
+              </h3>
               <p className="field-hint" style={{ marginTop: '0.25rem' }}>
-                The owner granted download permission without inline preview.
+                {isExpired
+                  ? 'This document has expired and can no longer be viewed.'
+                  : 'The owner granted download permission without inline preview.'}
               </p>
             </div>
           ) : needsPassword ? (

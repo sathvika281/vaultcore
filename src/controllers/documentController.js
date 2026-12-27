@@ -21,6 +21,7 @@ const {
   getTodayUTC,
   parseExpiryDate,
   parseReminderDays,
+  calculateValidityStatus,
   formatDocumentResponse,
   buildValidityFilter,
 } = require('../utils/expiry');
@@ -1107,6 +1108,12 @@ const viewDocument = async (req, res, next) => {
       return next(error);
     }
 
+    if (calculateValidityStatus(document.expiryDate, document.expiryReminderDays) === 'Expired') {
+      const error = new Error('This document has expired and can no longer be viewed');
+      error.statusCode = 403;
+      return next(error);
+    }
+
     if (!VIEWABLE_MIME_TYPES.includes(document.mimeType)) {
       const error = new Error(`Inline preview is not supported for ${document.mimeType}`);
       error.statusCode = 415;
@@ -1216,6 +1223,12 @@ const downloadDocument = async (req, res, next) => {
     if (document.isDeleted) {
       const error = new Error('Cannot download a deleted document. Restore it from the Recycle Bin first');
       error.statusCode = 400;
+      return next(error);
+    }
+
+    if (calculateValidityStatus(document.expiryDate, document.expiryReminderDays) === 'Expired') {
+      const error = new Error('This document has expired and can no longer be accessed');
+      error.statusCode = 403;
       return next(error);
     }
 
