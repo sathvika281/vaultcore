@@ -151,6 +151,12 @@ const createShareRequest = async (req, res, next) => {
       return next(error);
     }
 
+    if (calculateValidityStatus(document.expiryDate, document.expiryReminderDays) === 'Expired') {
+      const error = new Error('This document has expired and cannot be shared');
+      error.statusCode = 400;
+      return next(error);
+    }
+
     const normalizedEmail = recipientEmail.trim().toLowerCase();
     const recipient = await User.findOne({ email: normalizedEmail }).select('name email role');
     if (!recipient) {
@@ -346,6 +352,12 @@ const acceptShareRequest = async (req, res, next) => {
     if (!document || document.isDeleted) {
       const error = new Error('This document is no longer available');
       error.statusCode = 404;
+      return next(error);
+    }
+
+    if (calculateValidityStatus(document.expiryDate, document.expiryReminderDays) === 'Expired') {
+      const error = new Error('This document has expired and can no longer be viewed');
+      error.statusCode = 403;
       return next(error);
     }
 
