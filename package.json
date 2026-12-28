@@ -1,5 +1,5 @@
 {
-  "name": "vaultcore",
+  "name": "securedocs",
   "version": "1.0.0",
   "description": "Secure multi-user document management backend built with Node.js, Express, and MongoDB",
   "main": "src/server.js",
@@ -8,7 +8,7 @@
     "dev": "nodemon src/server.js"
   },
   "keywords": [
-    "vaultcore",
+    "securedocs",
     "express",
     "mongodb",
     "rest-api"

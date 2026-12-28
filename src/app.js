@@ -55,7 +55,7 @@ app.use(express.json());
 app.get('/', (req, res) => {
   res.status(200).json({
     success: true,
-    message: 'Welcome to VaultCore API',
+    message: 'Welcome to SecureDocs API',
   });
 });
 
@@ -63,7 +63,7 @@ app.get('/', (req, res) => {
 app.get('/api/health', (req, res) => {
   res.status(200).json({
     success: true,
-    message: 'VaultCore API is running',
+    message: 'SecureDocs API is running',
     data: {
       status: 'ok',
       environment: process.env.NODE_ENV || 'development',

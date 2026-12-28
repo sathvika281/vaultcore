@@ -1,6 +1,6 @@
-# VaultCore — Secure Document Management System
+# SecureDocs — Secure Document Management System
 
-VaultCore is a full-stack, multi-user document management system built as a modular monolithic backend (**Node.js + Express + MongoDB Atlas**) with a minimal, responsive **React + Vite** frontend.
+SecureDocs is a full-stack, multi-user document management system built as a modular monolithic backend (**Node.js + Express + MongoDB Atlas**) with a minimal, responsive **React + Vite** frontend.
 
 Users can register with strong password validation, log in securely with JWTs, upload single or multiple files using Node.js streams (with magic-byte validation and SHA-256 duplicate detection), favourite documents, track expiry dates, lock documents with separate bcrypt passwords, share documents with consent (view-only), restore files from a Recycle Bin, and inspect activity history.
 

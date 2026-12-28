@@ -2,7 +2,7 @@ import { DocumentIllustration } from './Icons.jsx';
 
 function OverviewPage({ onOpenUpload }) {
   return (
-    <section className="home-hero" aria-label="Welcome to VaultCore">
+    <section className="home-hero" aria-label="Welcome to SecureDocs">
       <div className="home-aura" aria-hidden="true" />
       <div className="home-illustration-wrap">
         <DocumentIllustration size="lg" />

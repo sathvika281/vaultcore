@@ -1,18 +1,18 @@
-# VaultCore — B.Tech Presentation & Viva Notes
+# SecureDocs — B.Tech Presentation & Viva Notes
 
-Simple, code-accurate notes written so a B.Tech student can explain every part of VaultCore clearly during a presentation or viva.
+Simple, code-accurate notes written so a B.Tech student can explain every part of SecureDocs clearly during a presentation or viva.
 
 ---
 
-## 1. What VaultCore Is & The Problem It Solves
+## 1. What SecureDocs Is & The Problem It Solves
 
-- **What it is:** VaultCore is a secure, multi-user **Document Management System** built with Node.js, Express.js, MongoDB Atlas (Mongoose), Node.js streams, and a minimal React + Vite frontend.
+- **What it is:** SecureDocs is a secure, multi-user **Document Management System** built with Node.js, Express.js, MongoDB Atlas (Mongoose), Node.js streams, and a minimal React + Vite frontend.
 - **Problem it solves:** Simply storing uploaded files in a shared folder causes serious security and reliability issues:
   - Weak or plain-text passwords compromise accounts.
   - Missing ownership checks let one user read or delete another user's private files.
   - Loading entire files into RAM wastes memory during uploads and downloads.
   - Trusting filenames or browser MIME types allows path-traversal attacks and disguised executables.
-- **How VaultCore solves it:** Strong password validation + `bcrypt`, JWT authentication with rate limiting, ownership + RBAC middleware, streamed uploads with magic-byte checks & SHA-256 duplicate detection, per-document bcrypt passwords, consent-based view-only sharing, Recycle Bin recovery, private favourites, dynamic UTC expiry tracking, and append-only activity history.
+- **How SecureDocs solves it:** Strong password validation + `bcrypt`, JWT authentication with rate limiting, ownership + RBAC middleware, streamed uploads with magic-byte checks & SHA-256 duplicate detection, per-document bcrypt passwords, consent-based view-only sharing, Recycle Bin recovery, private favourites, dynamic UTC expiry tracking, and append-only activity history.
 
 ---
 

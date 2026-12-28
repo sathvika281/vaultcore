@@ -201,7 +201,7 @@ function AuthView({ mode, onSwitch, onSuccess, bannerMessage, onClearBanner }) {
         <span className="brand-mark">
           <VaultLogoIcon size={17} />
         </span>
-        <span>VaultCore</span>
+        <span>SecureDocs</span>
       </div>
 
       <main className="auth-card">
@@ -378,7 +378,7 @@ function AuthView({ mode, onSwitch, onSuccess, bannerMessage, onClearBanner }) {
             </>
           ) : (
             <>
-              New to VaultCore?{' '}
+              New to SecureDocs?{' '}
               <button type="button" className="link-btn" onClick={() => onSwitch('register')}>
                 Create account
               </button>
@@ -387,7 +387,7 @@ function AuthView({ mode, onSwitch, onSuccess, bannerMessage, onClearBanner }) {
         </p>
       </main>
 
-      <div className="auth-footer">VaultCore · Secure Document Management</div>
+      <div className="auth-footer">SecureDocs · Secure Document Management</div>
     </div>
   );
 }
@@ -533,7 +533,7 @@ function App() {
           <span className="brand-mark">
             <VaultLogoIcon size={17} />
           </span>
-          <span className="brand-title">VaultCore</span>
+          <span className="brand-title">SecureDocs</span>
         </div>
 
         <nav className="sidebar-nav" aria-label="Primary navigation">
@@ -613,7 +613,7 @@ function App() {
             >
               <MenuIcon size={17} />
             </button>
-            <span className="mobile-topbar-title">{PAGE_TITLES[activePage] || 'VaultCore'}</span>
+            <span className="mobile-topbar-title">{PAGE_TITLES[activePage] || 'SecureDocs'}</span>
           </div>
         </header>
 
