@@ -5,18 +5,6 @@ const MAX_NAME_LENGTH = 100;
 const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_LENGTH = 128;
 
-// Returns a list of required fields that are missing or blank
-const findMissingFields = (body, requiredFields) => {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    return requiredFields;
-  }
-
-  return requiredFields.filter((field) => {
-    const value = body[field];
-    return value === undefined || value === null || String(value).trim() === '';
-  });
-};
-
 // Validates email syntax, whitespace, and length (without claiming mailbox ownership)
 const isValidEmail = (email) => {
   if (typeof email !== 'string') {
@@ -112,11 +100,6 @@ const validatePassword = (password) => {
   return errors;
 };
 
-// Convenience boolean wrapper for callers that only need pass/fail
-const isValidPassword = (password) => {
-  return validatePassword(password).length === 0;
-};
-
 // Checks whether an ID is a valid MongoDB ObjectId
 const isValidObjectId = (id) => {
   return mongoose.Types.ObjectId.isValid(id);
@@ -127,9 +110,7 @@ module.exports = {
   MAX_NAME_LENGTH,
   MIN_PASSWORD_LENGTH,
   MAX_PASSWORD_LENGTH,
-  findMissingFields,
   isValidEmail,
   validatePassword,
-  isValidPassword,
   isValidObjectId,
 };

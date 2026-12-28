@@ -5,10 +5,50 @@ const { isValidEmail, isValidObjectId } = require('../utils/validation');
 const { recordActivity } = require('../utils/activityLogger');
 const { calculateValidityStatus } = require('../utils/expiry');
 
-const SHARE_PERMISSIONS = DocumentShare.SHARE_PERMISSIONS;
+const SHARE_DOC_FIELDS = 'originalName mimeType size isPasswordProtected isDeleted expiryDate expiryReminderDays';
+const SHARE_USER_FIELDS = 'name email';
+
+const createError = (message, statusCode) => {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  return error;
+};
 
 const isShareExpired = (share) => {
   return Boolean(share.expiresAt && new Date(share.expiresAt).getTime() <= Date.now());
+};
+
+const populateShare = (query) =>
+  query
+    .populate('documentId', SHARE_DOC_FIELDS)
+    .populate('ownerId', SHARE_USER_FIELDS)
+    .populate('recipientId', SHARE_USER_FIELDS);
+
+const respondWithActivity = (res, statusCode, message, data, logResult, warning) => {
+  const responseBody = { success: true, message, data };
+  if (logResult && !logResult.recorded) {
+    responseBody.activityRecorded = false;
+    responseBody.warning = warning;
+  }
+  return res.status(statusCode).json(responseBody);
+};
+
+// Finds a share by ID and verifies the caller matches roleField ('ownerId' or 'recipientId')
+const findAuthorizedShare = async (shareId, userId, roleField, { notFoundMessage, forbiddenMessage }) => {
+  if (!isValidObjectId(shareId)) {
+    return { error: createError('Invalid share ID', 400) };
+  }
+
+  const share = await DocumentShare.findById(shareId);
+  if (!share) {
+    return { error: createError(notFoundMessage, 404) };
+  }
+
+  if (share[roleField].toString() !== userId.toString()) {
+    return { error: createError(forbiddenMessage, 403) };
+  }
+
+  return { share };
 };
 
 // Parses optional share expiration in UTC (YYYY-MM-DD -> end of day UTC, or ISO datetime)
@@ -53,29 +93,26 @@ const parseShareExpiration = (value) => {
 
 const formatShareUser = (user) => {
   if (!user || typeof user !== 'object' || !user.email) return null;
-  return {
-    id: user._id,
-    name: user.name,
-    email: user.email,
-  };
+  return { id: user._id, name: user.name, email: user.email };
 };
 
 const formatShareResponse = (share) => {
-  const doc = share.documentId && typeof share.documentId === 'object' && share.documentId.originalName
-    ? {
-        id: share.documentId._id,
-        originalName: share.documentId.originalName,
-        mimeType: share.documentId.mimeType,
-        size: share.documentId.size,
-        isPasswordProtected: Boolean(share.documentId.isPasswordProtected),
-        isDeleted: Boolean(share.documentId.isDeleted),
-        expiryDate: share.documentId.expiryDate ?? null,
-        validityStatus: calculateValidityStatus(
-          share.documentId.expiryDate ?? null,
-          share.documentId.expiryReminderDays ?? 30
-        ),
-      }
-    : null;
+  const doc =
+    share.documentId && typeof share.documentId === 'object' && share.documentId.originalName
+      ? {
+          id: share.documentId._id,
+          originalName: share.documentId.originalName,
+          mimeType: share.documentId.mimeType,
+          size: share.documentId.size,
+          isPasswordProtected: Boolean(share.documentId.isPasswordProtected),
+          isDeleted: Boolean(share.documentId.isDeleted),
+          expiryDate: share.documentId.expiryDate ?? null,
+          validityStatus: calculateValidityStatus(
+            share.documentId.expiryDate ?? null,
+            share.documentId.expiryReminderDays ?? 30
+          ),
+        }
+      : null;
 
   return {
     id: share._id,
@@ -92,83 +129,53 @@ const formatShareResponse = (share) => {
   };
 };
 
-// POST /api/shares - Owner initiates a sharing request by recipient email
+// POST /api/shares - Owner initiates a view-only sharing request by recipient email
 const createShareRequest = async (req, res, next) => {
   try {
     if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
-      const error = new Error('Request body must be a JSON object');
-      error.statusCode = 400;
-      return next(error);
+      return next(createError('Request body must be a JSON object', 400));
     }
 
     const { documentId, recipientEmail, expiresAt } = req.body;
     const requestedPermission = req.body.permissions === undefined ? 'view' : req.body.permissions;
 
     if (!isValidObjectId(documentId)) {
-      const error = new Error('Invalid document ID');
-      error.statusCode = 400;
-      return next(error);
+      return next(createError('Invalid document ID', 400));
     }
-
     if (typeof recipientEmail !== 'string' || !isValidEmail(recipientEmail)) {
-      const error = new Error('A valid recipient email address is required');
-      error.statusCode = 400;
-      return next(error);
+      return next(createError('A valid recipient email address is required', 400));
     }
-
     if (requestedPermission !== 'view') {
-      const error = new Error('Shared documents can only be granted view-only access');
-      error.statusCode = 400;
-      return next(error);
+      return next(createError('Shared documents can only be granted view-only access', 400));
     }
-
-    const permissions = 'view';
 
     const parsedExpiration = parseShareExpiration(expiresAt);
     if (!parsedExpiration.valid) {
-      const error = new Error(parsedExpiration.error);
-      error.statusCode = 400;
-      return next(error);
+      return next(createError(parsedExpiration.error, 400));
     }
 
     const document = await Document.findById(documentId);
     if (!document) {
-      const error = new Error('Document not found');
-      error.statusCode = 404;
-      return next(error);
+      return next(createError('Document not found', 404));
     }
-
-    // Only the actual document owner can initiate sharing
     if (document.owner.toString() !== req.user._id.toString()) {
-      const error = new Error('Only the document owner can share this document');
-      error.statusCode = 403;
-      return next(error);
+      return next(createError('Only the document owner can share this document', 403));
     }
-
     if (document.isDeleted) {
-      const error = new Error('Cannot share a document in the Recycle Bin');
-      error.statusCode = 400;
-      return next(error);
+      return next(createError('Cannot share a document in the Recycle Bin', 400));
     }
-
     if (calculateValidityStatus(document.expiryDate, document.expiryReminderDays) === 'Expired') {
-      const error = new Error('This document has expired and cannot be shared');
-      error.statusCode = 400;
-      return next(error);
+      return next(createError('This document has expired and cannot be shared', 400));
     }
 
-    const normalizedEmail = recipientEmail.trim().toLowerCase();
-    const recipient = await User.findOne({ email: normalizedEmail }).select('name email role');
+    const recipient = await User.findOne({ email: recipientEmail.trim().toLowerCase() }).select(
+      'name email role'
+    );
     if (!recipient) {
-      const error = new Error('No registered user found with that email');
-      error.statusCode = 404;
-      return next(error);
+      return next(createError('No registered user found with that email', 404));
     }
-
     if (recipient._id.toString() === req.user._id.toString()) {
-      const error = new Error('You cannot share a document with yourself');
-      error.statusCode = 400;
-      return next(error);
+      return next(createError('You cannot share a document with yourself', 400));
     }
 
     const existingShare = await DocumentShare.findOne({
@@ -176,86 +183,72 @@ const createShareRequest = async (req, res, next) => {
       recipientId: recipient._id,
       status: { $in: ['pending', 'accepted'] },
     });
-
     if (existingShare) {
-      const error = new Error(
-        existingShare.status === 'pending'
-          ? 'A pending sharing request already exists for this recipient'
-          : 'This document is already shared with this recipient'
+      return next(
+        createError(
+          existingShare.status === 'pending'
+            ? 'A pending sharing request already exists for this recipient'
+            : 'This document is already shared with this recipient',
+          409
+        )
       );
-      error.statusCode = 409;
-      return next(error);
     }
 
     const share = await DocumentShare.create({
       documentId: document._id,
       ownerId: req.user._id,
       recipientId: recipient._id,
-      permissions,
+      permissions: 'view',
       status: 'pending',
       expiresAt: parsedExpiration.date,
     });
 
-    const populated = await DocumentShare.findById(share._id)
-      .populate('documentId', 'originalName mimeType size isPasswordProtected isDeleted expiryDate expiryReminderDays')
-      .populate('ownerId', 'name email')
-      .populate('recipientId', 'name email');
-
+    const populated = await populateShare(DocumentShare.findById(share._id));
     const logResult = await recordActivity({
       documentId: document._id,
       documentName: document.originalName,
       documentOwnerId: document.owner,
       userId: req.user._id,
       action: 'SHARE_REQUESTED',
-      details: `Requested to share "${document.originalName}" with ${recipient.email} (${permissions})`,
+      details: `Requested to share "${document.originalName}" with ${recipient.email} (view)`,
       metadata: {
         recipientEmail: recipient.email,
-        permissions,
+        permissions: 'view',
         expiresAt: parsedExpiration.date ? parsedExpiration.date.toISOString() : null,
       },
     });
 
-    const responseBody = {
-      success: true,
-      message: 'Sharing request sent successfully',
-      data: formatShareResponse(populated),
-    };
-    if (!logResult.recorded) {
-      responseBody.activityRecorded = false;
-      responseBody.warning = 'Sharing request created, but activity history could not be recorded.';
-    }
-
-    res.status(201).json(responseBody);
+    respondWithActivity(
+      res,
+      201,
+      'Sharing request sent successfully',
+      formatShareResponse(populated),
+      logResult,
+      'Sharing request created, but activity history could not be recorded.'
+    );
   } catch (error) {
     if (error.code === 11000) {
-      const dupErr = new Error('An active sharing request already exists for this recipient');
-      dupErr.statusCode = 409;
-      return next(dupErr);
+      return next(createError('An active sharing request already exists for this recipient', 409));
     }
     next(error);
   }
 };
 
-// GET /api/shares/incoming - Recipient's incoming pending requests (non-expired, active docs)
-const listIncomingRequests = async (req, res, next) => {
+// Shared helper for recipient share listings (incoming pending & accepted shared-with-me)
+const listRecipientShares = async (req, res, next, status, sort, message) => {
   try {
-    const shares = await DocumentShare.find({
-      recipientId: req.user._id,
-      status: 'pending',
-      $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }],
-    })
-      .sort({ createdAt: -1 })
-      .populate('documentId', 'originalName mimeType size isPasswordProtected isDeleted expiryDate expiryReminderDays')
-      .populate('ownerId', 'name email')
-      .populate('recipientId', 'name email');
-
-    const activeShares = shares.filter(
-      (s) => s.documentId && !s.documentId.isDeleted
+    const shares = await populateShare(
+      DocumentShare.find({
+        recipientId: req.user._id,
+        status,
+        $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }],
+      }).sort(sort)
     );
 
+    const activeShares = shares.filter((s) => s.documentId && !s.documentId.isDeleted);
     res.status(200).json({
       success: true,
-      message: 'Incoming sharing requests fetched successfully',
+      message,
       data: activeShares.map(formatShareResponse),
     });
   } catch (error) {
@@ -263,46 +256,37 @@ const listIncomingRequests = async (req, res, next) => {
   }
 };
 
-// GET /api/shares/shared-with-me - Recipient's accepted, non-expired shares for active docs
-const listSharedWithMe = async (req, res, next) => {
-  try {
-    const shares = await DocumentShare.find({
-      recipientId: req.user._id,
-      status: 'accepted',
-      $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }],
-    })
-      .sort({ respondedAt: -1, createdAt: -1 })
-      .populate('documentId', 'originalName mimeType size isPasswordProtected isDeleted expiryDate expiryReminderDays')
-      .populate('ownerId', 'name email')
-      .populate('recipientId', 'name email');
+// GET /api/shares/incoming
+const listIncomingRequests = (req, res, next) =>
+  listRecipientShares(
+    req,
+    res,
+    next,
+    'pending',
+    { createdAt: -1 },
+    'Incoming sharing requests fetched successfully'
+  );
 
-    const activeShares = shares.filter(
-      (s) => s.documentId && !s.documentId.isDeleted
-    );
-
-    res.status(200).json({
-      success: true,
-      message: 'Shared documents fetched successfully',
-      data: activeShares.map(formatShareResponse),
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+// GET /api/shares/shared-with-me
+const listSharedWithMe = (req, res, next) =>
+  listRecipientShares(
+    req,
+    res,
+    next,
+    'accepted',
+    { respondedAt: -1, createdAt: -1 },
+    'Shared documents fetched successfully'
+  );
 
 // GET /api/shares/outgoing - Owner's pending and accepted outgoing shares
 const listOutgoingShares = async (req, res, next) => {
   try {
-    const filter = {
-      ownerId: req.user._id,
-      status: { $in: ['pending', 'accepted'] },
-    };
-
-    const shares = await DocumentShare.find(filter)
-      .sort({ createdAt: -1 })
-      .populate('documentId', 'originalName mimeType size isPasswordProtected isDeleted expiryDate expiryReminderDays')
-      .populate('ownerId', 'name email')
-      .populate('recipientId', 'name email');
+    const shares = await populateShare(
+      DocumentShare.find({
+        ownerId: req.user._id,
+        status: { $in: ['pending', 'accepted'] },
+      }).sort({ createdAt: -1 })
+    );
 
     res.status(200).json({
       success: true,
@@ -317,63 +301,36 @@ const listOutgoingShares = async (req, res, next) => {
 // PUT /api/shares/:id/accept - Intended recipient accepts a pending request
 const acceptShareRequest = async (req, res, next) => {
   try {
-    if (!isValidObjectId(req.params.id)) {
-      const error = new Error('Invalid share ID');
-      error.statusCode = 400;
-      return next(error);
-    }
-
-    const share = await DocumentShare.findById(req.params.id);
-    if (!share) {
-      const error = new Error('Sharing request not found');
-      error.statusCode = 404;
-      return next(error);
-    }
-
-    if (share.recipientId.toString() !== req.user._id.toString()) {
-      const error = new Error('Access forbidden: only the intended recipient can accept this request');
-      error.statusCode = 403;
-      return next(error);
-    }
+    const { share, error } = await findAuthorizedShare(req.params.id, req.user._id, 'recipientId', {
+      notFoundMessage: 'Sharing request not found',
+      forbiddenMessage: 'Access forbidden: only the intended recipient can accept this request',
+    });
+    if (error) return next(error);
 
     if (share.status !== 'pending') {
-      const error = new Error(`Sharing request cannot be accepted (current status: ${share.status})`);
-      error.statusCode = 400;
-      return next(error);
+      return next(createError(`Sharing request cannot be accepted (current status: ${share.status})`, 400));
     }
-
     if (isShareExpired(share)) {
-      const error = new Error('This sharing request has expired');
-      error.statusCode = 400;
-      return next(error);
+      return next(createError('This sharing request has expired', 400));
     }
 
     const document = await Document.findById(share.documentId);
     if (!document || document.isDeleted) {
-      const error = new Error('This document is no longer available');
-      error.statusCode = 404;
-      return next(error);
+      return next(createError('This document is no longer available', 404));
     }
-
     if (calculateValidityStatus(document.expiryDate, document.expiryReminderDays) === 'Expired') {
-      const error = new Error('This document has expired and can no longer be viewed');
-      error.statusCode = 403;
-      return next(error);
+      return next(createError('This document has expired and can no longer be viewed', 403));
     }
 
-    const updated = await DocumentShare.findOneAndUpdate(
-      { _id: share._id, recipientId: req.user._id, status: 'pending' },
-      { $set: { status: 'accepted', respondedAt: new Date() } },
-      { new: true }
-    )
-      .populate('documentId', 'originalName mimeType size isPasswordProtected isDeleted expiryDate expiryReminderDays')
-      .populate('ownerId', 'name email')
-      .populate('recipientId', 'name email');
-
+    const updated = await populateShare(
+      DocumentShare.findOneAndUpdate(
+        { _id: share._id, recipientId: req.user._id, status: 'pending' },
+        { $set: { status: 'accepted', respondedAt: new Date() } },
+        { returnDocument: 'after' }
+      )
+    );
     if (!updated) {
-      const error = new Error('Sharing request has already been processed');
-      error.statusCode = 400;
-      return next(error);
+      return next(createError('Sharing request has already been processed', 400));
     }
 
     const logResult = await recordActivity({
@@ -386,17 +343,14 @@ const acceptShareRequest = async (req, res, next) => {
       metadata: { permissions: updated.permissions },
     });
 
-    const responseBody = {
-      success: true,
-      message: 'Sharing request accepted',
-      data: formatShareResponse(updated),
-    };
-    if (!logResult.recorded) {
-      responseBody.activityRecorded = false;
-      responseBody.warning = 'Sharing request accepted, but activity history could not be recorded.';
-    }
-
-    res.status(200).json(responseBody);
+    respondWithActivity(
+      res,
+      200,
+      'Sharing request accepted',
+      formatShareResponse(updated),
+      logResult,
+      'Sharing request accepted, but activity history could not be recorded.'
+    );
   } catch (error) {
     next(error);
   }
@@ -405,44 +359,25 @@ const acceptShareRequest = async (req, res, next) => {
 // PUT /api/shares/:id/reject - Intended recipient rejects a pending request
 const rejectShareRequest = async (req, res, next) => {
   try {
-    if (!isValidObjectId(req.params.id)) {
-      const error = new Error('Invalid share ID');
-      error.statusCode = 400;
-      return next(error);
-    }
-
-    const share = await DocumentShare.findById(req.params.id);
-    if (!share) {
-      const error = new Error('Sharing request not found');
-      error.statusCode = 404;
-      return next(error);
-    }
-
-    if (share.recipientId.toString() !== req.user._id.toString()) {
-      const error = new Error('Access forbidden: only the intended recipient can reject this request');
-      error.statusCode = 403;
-      return next(error);
-    }
+    const { share, error } = await findAuthorizedShare(req.params.id, req.user._id, 'recipientId', {
+      notFoundMessage: 'Sharing request not found',
+      forbiddenMessage: 'Access forbidden: only the intended recipient can reject this request',
+    });
+    if (error) return next(error);
 
     if (share.status !== 'pending') {
-      const error = new Error(`Sharing request cannot be rejected (current status: ${share.status})`);
-      error.statusCode = 400;
-      return next(error);
+      return next(createError(`Sharing request cannot be rejected (current status: ${share.status})`, 400));
     }
 
-    const updated = await DocumentShare.findOneAndUpdate(
-      { _id: share._id, recipientId: req.user._id, status: 'pending' },
-      { $set: { status: 'rejected', respondedAt: new Date() } },
-      { new: true }
-    )
-      .populate('documentId', 'originalName mimeType size isPasswordProtected isDeleted expiryDate expiryReminderDays')
-      .populate('ownerId', 'name email')
-      .populate('recipientId', 'name email');
-
+    const updated = await populateShare(
+      DocumentShare.findOneAndUpdate(
+        { _id: share._id, recipientId: req.user._id, status: 'pending' },
+        { $set: { status: 'rejected', respondedAt: new Date() } },
+        { returnDocument: 'after' }
+      )
+    );
     if (!updated) {
-      const error = new Error('Sharing request has already been processed');
-      error.statusCode = 400;
-      return next(error);
+      return next(createError('Sharing request has already been processed', 400));
     }
 
     const document = await Document.findById(share.documentId);
@@ -455,17 +390,14 @@ const rejectShareRequest = async (req, res, next) => {
       details: `${req.user.email} rejected sharing request`,
     });
 
-    const responseBody = {
-      success: true,
-      message: 'Sharing request rejected',
-      data: formatShareResponse(updated),
-    };
-    if (!logResult.recorded) {
-      responseBody.activityRecorded = false;
-      responseBody.warning = 'Sharing request rejected, but activity history could not be recorded.';
-    }
-
-    res.status(200).json(responseBody);
+    respondWithActivity(
+      res,
+      200,
+      'Sharing request rejected',
+      formatShareResponse(updated),
+      logResult,
+      'Sharing request rejected, but activity history could not be recorded.'
+    );
   } catch (error) {
     next(error);
   }
@@ -474,16 +406,8 @@ const rejectShareRequest = async (req, res, next) => {
 // PUT /api/shares/:id/permissions - Owner updates permissions / expiration on pending or accepted share
 const updateSharePermissions = async (req, res, next) => {
   try {
-    if (!isValidObjectId(req.params.id)) {
-      const error = new Error('Invalid share ID');
-      error.statusCode = 400;
-      return next(error);
-    }
-
     if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
-      const error = new Error('Request body must be a JSON object');
-      error.statusCode = 400;
-      return next(error);
+      return next(createError('Request body must be a JSON object', 400));
     }
 
     const { permissions, expiresAt } = req.body;
@@ -491,68 +415,43 @@ const updateSharePermissions = async (req, res, next) => {
     const hasExpiration = Object.prototype.hasOwnProperty.call(req.body, 'expiresAt');
 
     if (!hasPermissions && !hasExpiration) {
-      const error = new Error('Provide permissions and/or expiresAt to update');
-      error.statusCode = 400;
-      return next(error);
+      return next(createError('Provide permissions and/or expiresAt to update', 400));
     }
-
     if (hasPermissions && permissions !== 'view') {
-      const error = new Error('Shared documents can only be granted view-only access');
-      error.statusCode = 400;
-      return next(error);
+      return next(createError('Shared documents can only be granted view-only access', 400));
     }
 
     let parsedExpiration = null;
     if (hasExpiration) {
       parsedExpiration = parseShareExpiration(expiresAt);
       if (!parsedExpiration.valid) {
-        const error = new Error(parsedExpiration.error);
-        error.statusCode = 400;
-        return next(error);
+        return next(createError(parsedExpiration.error, 400));
       }
     }
 
-    const share = await DocumentShare.findById(req.params.id);
-    if (!share) {
-      const error = new Error('Sharing record not found');
-      error.statusCode = 404;
-      return next(error);
-    }
-
-    if (share.ownerId.toString() !== req.user._id.toString()) {
-      const error = new Error('Access forbidden: only the document owner can update sharing permissions');
-      error.statusCode = 403;
-      return next(error);
-    }
+    const { share, error } = await findAuthorizedShare(req.params.id, req.user._id, 'ownerId', {
+      notFoundMessage: 'Sharing record not found',
+      forbiddenMessage: 'Access forbidden: only the document owner can update sharing permissions',
+    });
+    if (error) return next(error);
 
     if (share.status !== 'pending' && share.status !== 'accepted') {
-      const error = new Error(`Cannot update permissions for a ${share.status} share`);
-      error.statusCode = 400;
-      return next(error);
+      return next(createError(`Cannot update permissions for a ${share.status} share`, 400));
     }
 
-    const previousPermissions = share.permissions;
     const updateFields = {};
     if (hasPermissions) updateFields.permissions = permissions;
     if (hasExpiration) updateFields.expiresAt = parsedExpiration.date;
 
-    const updated = await DocumentShare.findOneAndUpdate(
-      {
-        _id: share._id,
-        ownerId: req.user._id,
-        status: { $in: ['pending', 'accepted'] },
-      },
-      { $set: updateFields },
-      { new: true }
-    )
-      .populate('documentId', 'originalName mimeType size isPasswordProtected isDeleted expiryDate expiryReminderDays')
-      .populate('ownerId', 'name email')
-      .populate('recipientId', 'name email');
-
+    const updated = await populateShare(
+      DocumentShare.findOneAndUpdate(
+        { _id: share._id, ownerId: req.user._id, status: { $in: ['pending', 'accepted'] } },
+        { $set: updateFields },
+        { returnDocument: 'after' }
+      )
+    );
     if (!updated) {
-      const error = new Error('Share is no longer active');
-      error.statusCode = 400;
-      return next(error);
+      return next(createError('Share is no longer active', 400));
     }
 
     const docName = updated.documentId ? updated.documentId.originalName : 'Document';
@@ -565,23 +464,20 @@ const updateSharePermissions = async (req, res, next) => {
       action: 'SHARE_PERMISSION_UPDATED',
       details: `Updated sharing permissions for ${recipientEmail} on "${docName}"`,
       metadata: {
-        previousPermissions,
+        previousPermissions: share.permissions,
         newPermissions: updated.permissions,
         expiresAt: updated.expiresAt ? updated.expiresAt.toISOString() : null,
       },
     });
 
-    const responseBody = {
-      success: true,
-      message: 'Sharing permissions updated',
-      data: formatShareResponse(updated),
-    };
-    if (!logResult.recorded) {
-      responseBody.activityRecorded = false;
-      responseBody.warning = 'Permissions updated, but activity history could not be recorded.';
-    }
-
-    res.status(200).json(responseBody);
+    respondWithActivity(
+      res,
+      200,
+      'Sharing permissions updated',
+      formatShareResponse(updated),
+      logResult,
+      'Permissions updated, but activity history could not be recorded.'
+    );
   } catch (error) {
     next(error);
   }
@@ -590,48 +486,25 @@ const updateSharePermissions = async (req, res, next) => {
 // PUT /api/shares/:id/revoke - Owner revokes a pending or accepted share immediately
 const revokeShare = async (req, res, next) => {
   try {
-    if (!isValidObjectId(req.params.id)) {
-      const error = new Error('Invalid share ID');
-      error.statusCode = 400;
-      return next(error);
-    }
-
-    const share = await DocumentShare.findById(req.params.id);
-    if (!share) {
-      const error = new Error('Sharing record not found');
-      error.statusCode = 404;
-      return next(error);
-    }
-
-    if (share.ownerId.toString() !== req.user._id.toString()) {
-      const error = new Error('Access forbidden: only the document owner can revoke sharing');
-      error.statusCode = 403;
-      return next(error);
-    }
+    const { share, error } = await findAuthorizedShare(req.params.id, req.user._id, 'ownerId', {
+      notFoundMessage: 'Sharing record not found',
+      forbiddenMessage: 'Access forbidden: only the document owner can revoke sharing',
+    });
+    if (error) return next(error);
 
     if (share.status !== 'pending' && share.status !== 'accepted') {
-      const error = new Error(`Sharing record is already ${share.status}`);
-      error.statusCode = 400;
-      return next(error);
+      return next(createError(`Sharing record is already ${share.status}`, 400));
     }
 
-    const updated = await DocumentShare.findOneAndUpdate(
-      {
-        _id: share._id,
-        ownerId: req.user._id,
-        status: { $in: ['pending', 'accepted'] },
-      },
-      { $set: { status: 'revoked' } },
-      { new: true }
-    )
-      .populate('documentId', 'originalName mimeType size isPasswordProtected isDeleted expiryDate expiryReminderDays')
-      .populate('ownerId', 'name email')
-      .populate('recipientId', 'name email');
-
+    const updated = await populateShare(
+      DocumentShare.findOneAndUpdate(
+        { _id: share._id, ownerId: req.user._id, status: { $in: ['pending', 'accepted'] } },
+        { $set: { status: 'revoked' } },
+        { returnDocument: 'after' }
+      )
+    );
     if (!updated) {
-      const error = new Error('Sharing record is no longer active');
-      error.statusCode = 400;
-      return next(error);
+      return next(createError('Sharing record is no longer active', 400));
     }
 
     const docName = updated.documentId ? updated.documentId.originalName : 'Document';
@@ -646,17 +519,14 @@ const revokeShare = async (req, res, next) => {
       metadata: { recipientEmail },
     });
 
-    const responseBody = {
-      success: true,
-      message: 'Sharing access revoked',
-      data: formatShareResponse(updated),
-    };
-    if (!logResult.recorded) {
-      responseBody.activityRecorded = false;
-      responseBody.warning = 'Sharing revoked, but activity history could not be recorded.';
-    }
-
-    res.status(200).json(responseBody);
+    respondWithActivity(
+      res,
+      200,
+      'Sharing access revoked',
+      formatShareResponse(updated),
+      logResult,
+      'Sharing revoked, but activity history could not be recorded.'
+    );
   } catch (error) {
     next(error);
   }

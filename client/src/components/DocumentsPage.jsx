@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { API_BASE_URL } from '../api.js';
+import { API_BASE_URL, apiRequest } from '../api.js';
 import Modal from './Modal.jsx';
 import DocumentDetailModal from './DocumentDetailModal.jsx';
 import { ActivityModal } from './ActivityPage.jsx';
@@ -37,7 +37,6 @@ import {
 function DocumentsPage({
   token,
   user,
-  adminMode = false,
   docsRefreshKey = 0,
   accessTokens,
   onSetAccessToken,
@@ -122,20 +121,16 @@ function DocumentsPage({
       if (search.trim()) params.set('search', search.trim());
       if (mimeType) params.set('mimeType', mimeType);
       if (validityStatus) params.set('validityStatus', validityStatus);
-      if (favouriteOnly && !adminMode) params.set('favourite', 'true');
+      if (favouriteOnly) params.set('favourite', 'true');
       params.set('sortBy', sortBy);
       params.set('order', order);
       params.set('page', String(page));
       params.set('limit', String(limit));
 
-      const endpoint = adminMode ? `${API_BASE_URL}/admin/documents` : `${API_BASE_URL}/documents`;
-      const res = await fetch(`${endpoint}?${params.toString()}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const json = await res.json();
+      const { ok, status, json } = await apiRequest(`/documents?${params.toString()}`, { token });
 
-      if (!res.ok || !json.success) {
-        setError(getAuthErrorMessage(res.status, json.message || 'Could not load documents.'));
+      if (!ok || !json.success) {
+        setError(getAuthErrorMessage(status, json.message || 'Could not load documents.'));
         return;
       }
 
@@ -148,7 +143,7 @@ function DocumentsPage({
     } finally {
       setLoading(false);
     }
-  }, [token, adminMode, search, mimeType, validityStatus, favouriteOnly, sortBy, order, page, limit]);
+  }, [token, search, mimeType, validityStatus, favouriteOnly, sortBy, order, page, limit]);
 
   useEffect(() => {
     fetchDocuments();
@@ -241,17 +236,13 @@ function DocumentsPage({
 
     try {
       const targetDoc = unlockState.doc;
-      const res = await fetch(`${API_BASE_URL}/documents/${targetDoc._id}/verify-password`, {
+      const { ok, json } = await apiRequest(`/documents/${targetDoc._id}/verify-password`, {
+        token,
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ password: unlockInput }),
+        body: { password: unlockInput },
       });
-      const json = await res.json();
 
-      if (!res.ok || !json.success || !json.data?.accessToken) {
+      if (!ok || !json.success || !json.data?.accessToken) {
         setModalError(json.message || 'incorrect password try again');
         return;
       }
@@ -279,17 +270,13 @@ function DocumentsPage({
     setSubmitting(true);
     setModalError('');
     try {
-      const res = await fetch(`${API_BASE_URL}/documents/${renameDoc._id}`, {
+      const { ok, status, json } = await apiRequest(`/documents/${renameDoc._id}`, {
+        token,
         method: 'PUT',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ originalName: trimmed }),
+        body: { originalName: trimmed },
       });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        setModalError(getAuthErrorMessage(res.status, json.message || 'Could not rename document.'));
+      if (!ok || !json.success) {
+        setModalError(getAuthErrorMessage(status, json.message || 'Could not rename document.'));
         return;
       }
       setFeedback(`Renamed to "${trimmed}".`);
@@ -317,20 +304,16 @@ function DocumentsPage({
     setSubmitting(true);
     setModalError('');
     try {
-      const res = await fetch(`${API_BASE_URL}/documents/${expiryDoc._id}/expiry`, {
+      const { ok, status, json } = await apiRequest(`/documents/${expiryDoc._id}/expiry`, {
+        token,
         method: 'PUT',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
+        body: {
           expiryDate: expiryDateInput || null,
           expiryReminderDays: parsedDays,
-        }),
+        },
       });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        setModalError(getAuthErrorMessage(res.status, json.message || 'Could not update expiry.'));
+      if (!ok || !json.success) {
+        setModalError(getAuthErrorMessage(status, json.message || 'Could not update expiry.'));
         return;
       }
       setFeedback(expiryDateInput ? 'Expiry updated.' : 'Expiry removed.');
@@ -347,20 +330,16 @@ function DocumentsPage({
     setSubmitting(true);
     setModalError('');
     try {
-      const res = await fetch(`${API_BASE_URL}/documents/${expiryDoc._id}/expiry`, {
+      const { ok, status, json } = await apiRequest(`/documents/${expiryDoc._id}/expiry`, {
+        token,
         method: 'PUT',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
+        body: {
           expiryDate: null,
           expiryReminderDays: expiryDoc.expiryReminderDays ?? 30,
-        }),
+        },
       });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        setModalError(getAuthErrorMessage(res.status, json.message || 'Could not remove expiry.'));
+      if (!ok || !json.success) {
+        setModalError(getAuthErrorMessage(status, json.message || 'Could not remove expiry.'));
         return;
       }
       setFeedback('Expiry removed.');
@@ -388,17 +367,13 @@ function DocumentsPage({
     setModalError('');
     try {
       const method = passwordDoc.isPasswordProtected ? 'PUT' : 'POST';
-      const res = await fetch(`${API_BASE_URL}/documents/${passwordDoc._id}/password`, {
+      const { ok, status, json } = await apiRequest(`/documents/${passwordDoc._id}/password`, {
+        token,
         method,
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ password: newPassword }),
+        body: { password: newPassword },
       });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        setModalError(getAuthErrorMessage(res.status, json.message || 'Could not save document password.'));
+      if (!ok || !json.success) {
+        setModalError(getAuthErrorMessage(status, json.message || 'Could not save document password.'));
         return;
       }
       onClearAccessToken(passwordDoc._id);
@@ -422,13 +397,12 @@ function DocumentsPage({
     setSubmitting(true);
     setModalError('');
     try {
-      const res = await fetch(`${API_BASE_URL}/documents/${passwordDoc._id}/password`, {
+      const { ok, status, json } = await apiRequest(`/documents/${passwordDoc._id}/password`, {
+        token,
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
       });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        setModalError(getAuthErrorMessage(res.status, json.message || 'Could not remove password protection.'));
+      if (!ok || !json.success) {
+        setModalError(getAuthErrorMessage(status, json.message || 'Could not remove password protection.'));
         return;
       }
       onClearAccessToken(passwordDoc._id);
@@ -462,17 +436,13 @@ function DocumentsPage({
       };
       if (shareExpiry) payload.expiresAt = shareExpiry;
 
-      const res = await fetch(`${API_BASE_URL}/shares`, {
+      const { ok, status, json } = await apiRequest('/shares', {
+        token,
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(payload),
+        body: payload,
       });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        setModalError(getAuthErrorMessage(res.status, json.message || 'Could not send sharing request.'));
+      if (!ok || !json.success) {
+        setModalError(getAuthErrorMessage(status, json.message || 'Could not send sharing request.'));
         return;
       }
       setFeedback(`Share request sent to ${email}.`);
@@ -490,13 +460,12 @@ function DocumentsPage({
     setSubmitting(true);
     setModalError('');
     try {
-      const res = await fetch(`${API_BASE_URL}/documents/${deleteDoc._id}`, {
+      const { ok, status, json } = await apiRequest(`/documents/${deleteDoc._id}`, {
+        token,
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
       });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        setModalError(getAuthErrorMessage(res.status, json.message || 'Could not delete document.'));
+      if (!ok || !json.success) {
+        setModalError(getAuthErrorMessage(status, json.message || 'Could not delete document.'));
         return;
       }
       onClearAccessToken(deleteDoc._id);
@@ -517,17 +486,13 @@ function DocumentsPage({
     setError('');
     setFeedback('');
     try {
-      const res = await fetch(`${API_BASE_URL}/documents/${doc._id}/favourite`, {
+      const { ok, status, json } = await apiRequest(`/documents/${doc._id}/favourite`, {
+        token,
         method: 'PUT',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ isFavourite: nextValue }),
+        body: { isFavourite: nextValue },
       });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        setError(getAuthErrorMessage(res.status, json.message || 'Could not update favourite.'));
+      if (!ok || !json.success) {
+        setError(getAuthErrorMessage(status, json.message || 'Could not update favourite.'));
         return;
       }
       setFeedback(nextValue ? `Added "${doc.originalName}" to favourites.` : `Removed "${doc.originalName}" from favourites.`);
@@ -564,12 +529,8 @@ function DocumentsPage({
     <div className="page-enter">
       <div className="page-header">
         <div>
-          <h1>{adminMode ? 'All Documents' : 'My Documents'}</h1>
-          <p className="page-desc">
-            {adminMode
-              ? 'Active documents stored across all accounts.'
-              : 'Manage your uploaded documents.'}
-          </p>
+          <h1>My Documents</h1>
+          <p className="page-desc">Manage your uploaded documents.</p>
         </div>
       </div>
 
@@ -612,29 +573,25 @@ function DocumentsPage({
           Filters
         </button>
 
-        {!adminMode && (
-          <button type="button" className="btn btn-primary" onClick={() => onOpenUpload('single')}>
-            Upload Document
-          </button>
-        )}
+        <button type="button" className="btn btn-primary" onClick={() => onOpenUpload('single')}>
+          Upload Document
+        </button>
       </div>
 
       {showFilters && (
         <div className="filter-panel">
-          {!adminMode && (
-            <select
-              className="select"
-              aria-label="Filter by favourites"
-              value={favouriteOnly ? 'favourites' : 'all'}
-              onChange={(e) => {
-                setFavouriteOnly(e.target.value === 'favourites');
-                setPage(1);
-              }}
-            >
-              <option value="all">All documents</option>
-              <option value="favourites">Favourites only</option>
-            </select>
-          )}
+          <select
+            className="select"
+            aria-label="Filter by favourites"
+            value={favouriteOnly ? 'favourites' : 'all'}
+            onChange={(e) => {
+              setFavouriteOnly(e.target.value === 'favourites');
+              setPage(1);
+            }}
+          >
+            <option value="all">All documents</option>
+            <option value="favourites">Favourites only</option>
+          </select>
 
           <select
             className="select"
@@ -732,20 +689,16 @@ function DocumentsPage({
           <p>
             {hasSearchOrFilters
               ? 'Try changing your search or filters.'
-              : adminMode
-                ? 'Uploaded documents will appear here.'
-                : 'Upload your first document to get started.'}
+              : 'Upload your first document to get started.'}
           </p>
           {hasSearchOrFilters ? (
             <button type="button" className="btn btn-secondary" onClick={clearFilters}>
               Clear filters
             </button>
           ) : (
-            !adminMode && (
-              <button type="button" className="btn btn-primary" onClick={() => onOpenUpload('single')}>
-                Upload Document
-              </button>
-            )
+            <button type="button" className="btn btn-primary" onClick={() => onOpenUpload('single')}>
+              Upload Document
+            </button>
           )}
         </div>
       ) : (
@@ -755,7 +708,6 @@ function DocumentsPage({
               <thead>
                 <tr>
                   <th>Document</th>
-                  {adminMode && <th>Owner</th>}
                   <th>Type</th>
                   <th>Uploaded</th>
                   <th>Expiry</th>
@@ -764,10 +716,6 @@ function DocumentsPage({
               </thead>
               <tbody>
                 {documents.map((doc) => {
-                  const ownerLabel =
-                    typeof doc.owner === 'object'
-                      ? doc.owner?.name || doc.owner?.email || '—'
-                      : String(doc.owner || '—').slice(0, 8);
                   const hasExpiry = Boolean(doc.expiryDate);
                   const isExpired = doc.validityStatus === 'Expired';
 
@@ -825,7 +773,6 @@ function DocumentsPage({
                           </div>
                         </div>
                       </td>
-                      {adminMode && <td className="muted-cell">{ownerLabel}</td>}
                       <td className="muted-cell">
                         {getMimeShortLabel(doc.mimeType, doc.originalName)}
                       </td>
@@ -926,43 +873,39 @@ function DocumentsPage({
             <EditIcon size={15} />
             Rename
           </button>
-          {(!adminMode || isDocOwner(menuState.doc)) && (
-            <button
-              type="button"
-              className="menu-item"
-              role="menuitem"
-              onClick={() => {
-                const target = menuState.doc;
-                setMenuState(null);
-                setModalError('');
-                setShareEmail('');
-                setShareExpiry('');
-                setShareDoc(target);
-              }}
-            >
-              <ShareIcon size={15} />
-              Share
-            </button>
-          )}
-          {(!adminMode || isDocOwner(menuState.doc)) && (
-            <button
-              type="button"
-              className="menu-item"
-              role="menuitem"
-              onClick={() => {
-                const target = menuState.doc;
-                setMenuState(null);
-                setModalError('');
-                setNewPassword('');
-                setConfirmPassword('');
-                setShowNewPassword(false);
-                setPasswordDoc(target);
-              }}
-            >
-              <LockIcon size={15} />
-              Password protection
-            </button>
-          )}
+          <button
+            type="button"
+            className="menu-item"
+            role="menuitem"
+            onClick={() => {
+              const target = menuState.doc;
+              setMenuState(null);
+              setModalError('');
+              setShareEmail('');
+              setShareExpiry('');
+              setShareDoc(target);
+            }}
+          >
+            <ShareIcon size={15} />
+            Share
+          </button>
+          <button
+            type="button"
+            className="menu-item"
+            role="menuitem"
+            onClick={() => {
+              const target = menuState.doc;
+              setMenuState(null);
+              setModalError('');
+              setNewPassword('');
+              setConfirmPassword('');
+              setShowNewPassword(false);
+              setPasswordDoc(target);
+            }}
+          >
+            <LockIcon size={15} />
+            Password protection
+          </button>
           <button
             type="button"
             className="menu-item"

@@ -3,7 +3,6 @@ const authRoutes = require('./routes/authRoutes');
 const userRoutes = require('./routes/userRoutes');
 const documentRoutes = require('./routes/documentRoutes');
 const shareRoutes = require('./routes/shareRoutes');
-const adminRoutes = require('./routes/adminRoutes');
 const { notFoundHandler, errorHandler } = require('./middleware/errorMiddleware');
 
 const app = express();
@@ -73,12 +72,11 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-// Authentication, user, document, sharing, and admin routes
+// Authentication, user, document, and sharing routes
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/documents', documentRoutes);
 app.use('/api/shares', shareRoutes);
-app.use('/api/admin', adminRoutes);
 
 // Catch unknown routes and forward a 404 error to the error handler
 app.use(notFoundHandler);

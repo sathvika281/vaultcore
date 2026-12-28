@@ -6,7 +6,6 @@ import SharingPage from './components/SharingPage.jsx';
 import ActivityPage from './components/ActivityPage.jsx';
 import RecycleBinPage from './components/RecycleBinPage.jsx';
 import AccountPage from './components/AccountPage.jsx';
-import AdminUsersPage from './components/AdminUsersPage.jsx';
 import UploadDialog from './components/UploadDialog.jsx';
 import {
   AlertIcon,
@@ -35,8 +34,6 @@ const VALID_PAGES = [
   'recycle-bin',
   'activity',
   'account',
-  'admin-documents',
-  'admin-users',
 ];
 
 const PAGE_TITLES = {
@@ -46,8 +43,6 @@ const PAGE_TITLES = {
   'recycle-bin': 'Recycle Bin',
   activity: 'Activity',
   account: 'Account & Security',
-  'admin-documents': 'All Documents',
-  'admin-users': 'Manage Users',
 };
 
 function getHashRoute() {
@@ -406,7 +401,6 @@ function App() {
   const [docsRefreshKey, setDocsRefreshKey] = useState(0);
 
   const isAuthenticated = Boolean(auth.token && auth.user);
-  const isAdmin = auth.user?.role === 'admin';
 
   // Enforce route guards when hash changes
   useEffect(() => {
@@ -422,18 +416,13 @@ function App() {
         setRoute('home');
         return;
       }
-      if (!isAdmin && (next === 'admin-documents' || next === 'admin-users')) {
-        window.location.hash = 'home';
-        setRoute('home');
-        return;
-      }
       setRoute(next);
     };
 
     syncRoute();
     window.addEventListener('hashchange', syncRoute);
     return () => window.removeEventListener('hashchange', syncRoute);
-  }, [isAuthenticated, isAdmin]);
+  }, [isAuthenticated]);
 
   const navigate = useCallback((page) => {
     setSidebarOpen(false);
@@ -515,13 +504,6 @@ function App() {
     { id: 'activity', label: 'Activity', icon: ClockIcon },
   ];
 
-  const adminNavItems = isAdmin
-    ? [
-        { id: 'admin-documents', label: 'All Documents', icon: FolderIcon },
-        { id: 'admin-users', label: 'Manage Users', icon: UsersIcon },
-      ]
-    : [];
-
   return (
     <div className="shell">
       {sidebarOpen && (
@@ -553,28 +535,6 @@ function App() {
               );
             })}
           </div>
-
-          {adminNavItems.length > 0 && (
-            <div>
-              <div className="nav-section-label">Admin</div>
-              <div className="nav-list">
-                {adminNavItems.map((item) => {
-                  const NavIcon = item.icon;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={`sidebar-item ${activePage === item.id ? 'active' : ''}`}
-                      onClick={() => navigate(item.id)}
-                    >
-                      <NavIcon size={16} />
-                      <span>{item.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
         </nav>
 
         <div className="sidebar-footer">
@@ -624,10 +584,8 @@ function App() {
 
           {activePage === 'documents' && (
             <DocumentsPage
-              key="my-docs"
               token={auth.token}
               user={auth.user}
-              adminMode={false}
               docsRefreshKey={docsRefreshKey}
               accessTokens={accessTokens}
               onSetAccessToken={handleSetAccessToken}
@@ -658,24 +616,6 @@ function App() {
 
           {activePage === 'account' && (
             <AccountPage token={auth.token} user={auth.user} onLogout={handleLogout} />
-          )}
-
-          {activePage === 'admin-documents' && isAdmin && (
-            <DocumentsPage
-              key="admin-docs"
-              token={auth.token}
-              user={auth.user}
-              adminMode={true}
-              docsRefreshKey={docsRefreshKey}
-              accessTokens={accessTokens}
-              onSetAccessToken={handleSetAccessToken}
-              onClearAccessToken={handleClearAccessToken}
-              onOpenUpload={(mode = 'single') => setUploadState({ mode })}
-            />
-          )}
-
-          {activePage === 'admin-users' && isAdmin && (
-            <AdminUsersPage token={auth.token} currentUserId={auth.user?.id} />
           )}
         </main>
       </div>

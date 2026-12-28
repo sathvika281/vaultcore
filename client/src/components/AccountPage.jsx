@@ -38,8 +38,6 @@ function AccountPage({ token, user, onLogout }) {
     };
   }, [token]);
 
-  const roleLabel = profile?.role === 'admin' ? 'Administrator' : 'Standard User';
-
   return (
     <div className="page-enter">
       <div className="page-header">
@@ -76,11 +74,9 @@ function AccountPage({ token, user, onLogout }) {
               <div className="meta-value">{profile?.email || '—'}</div>
             </div>
             <div className="meta-item">
-              <div className="meta-label">Role</div>
+              <div className="meta-label">Account Type</div>
               <div className="meta-value">
-                <span className={`badge ${profile?.role === 'admin' ? 'badge-success' : 'badge-neutral'}`}>
-                  {roleLabel}
-                </span>
+                <span className="badge badge-neutral">User</span>
               </div>
             </div>
             <div className="meta-item">
